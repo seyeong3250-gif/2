@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>AI 가상 장구</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+
+<style>
+body{
+    margin:0;
+    overflow:hidden;
+    background:black;
+}
+
+video{
+    display:none;
+}
+
+canvas{
+    position:absolute;
+    top:0;
+    left:0;
+}
+
+#ui{
+    position:absolute;
+    top:20px;
+    left:20px;
+    color:white;
+    font-size:30px;
+    font-weight:bold;
+    z-index:10;
+}
+
+#startBtn{
+    position:absolute;
+    left:50%;
+    top:50%;
+    transform:translate(-50%,-50%);
+    padding:20px 40px;
+    font-size:24px;
+    cursor:pointer;
+    z-index:20;
+}
+</style>
+</head>
+
+<body>
+
+<div id="ui">
+점수 : <span id="score">0</span>
+</div>
+
+<button id="startBtn">장구 시작</button>
+
+<video id="video" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+
+<script>
+
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const scoreText = document.getElementById("score");
+
+let score = 0;
+
+let leftPrevY = null;
+let rightPrevY = null;
+
+let leftCooldown = 0;
+let rightCooldown = 0;
+
+let leftFlash = 0;
+let rightFlash = 0;
+
+let audioContext;
+
+function updateScore(){
+    scoreText.textContent = score;
+}
+
+function playSound(freq){
+
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    osc.type = "triangle";
+    osc.frequency.value = freq;
+
+    osc.connect(gain);
+    gain.connect(audioContext.destination);
+
+    gain.gain.setValueAtTime(
+        1,
+        audioContext.currentTime
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        audioContext.currentTime + 0.25
+    );
+
+    osc.start();
+    osc.stop(audioContext.currentTime + 0.25);
+}
+
+function playGung(){
+
+    if(leftCooldown>0) return;
+
+    playSound(120);
+
+    leftFlash = 10;
+    leftCooldown = 15;
+
+    score += 10;
+    updateScore();
+}
+
+function playChae(){
+
+    if(rightCooldown>0) return;
+
+    playSound(350);
+
+    rightFlash = 10;
+    rightCooldown = 15;
+
+    score += 10;
+    updateScore();
+}
+
+function drawJanggu(){
+
+    const centerY = canvas.height/2;
+
+    const leftX = canvas.width*0.3;
+    const rightX = canvas.width*0.7;
+
+    const radius = 110;
+
+    ctx.beginPath();
+    ctx.arc(leftX,centerY,radius,0,Math.PI*2);
+
+    ctx.fillStyle =
+        leftFlash>0
+        ? "#ff4444"
+        : "#f4d03f";
+
+    ctx.fill();
+
+    ctx.strokeStyle="white";
+    ctx.lineWidth=5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(rightX,centerY,radius,0,Math.PI*2);
+
+    ctx.fillStyle =
+        rightFlash>0
+        ? "#4488ff"
+        : "#e67e22";
+
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle="black";
+    ctx.font="50px sans-serif";
+
+    ctx.fillText("궁",leftX-25,centerY+15);
+    ctx.fillText("채",rightX-25,centerY+15);
+
+    if(leftFlash>0) leftFlash--;
+    if(rightFlash>0) rightFlash--;
+
+    if(leftCooldown>0) leftCooldown--;
+    if(rightCooldown>0) rightCooldown--;
+}
+
+async function startApp(){
+
+    audioContext =
+        new (window.AudioContext ||
+        window.webkitAudioContext)();
+
+    const stream =
+        await navigator.mediaDevices.getUserMedia({
+            video:true
+        });
+
+    video.srcObject = stream;
+
+    video.onloadedmetadata = ()=>{
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        initPose();
+    };
+}
+
+function initPose(){
+
+    const pose = new Pose({
+
+        locateFile:(file)=>{
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+        }
+
+    });
+
+    pose.setOptions({
+
+        modelComplexity:1,
+        smoothLandmarks:true,
+        minDetectionConfidence:0.6,
+        minTrackingConfidence:0.6
+
+    });
+
+    pose.onResults((results)=>{
+
+        ctx.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        ctx.drawImage(
+            video,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        drawJanggu();
+
+        if(results.poseLandmarks){
+
+            drawConnectors(
+                ctx,
+                results.poseLandmarks,
+                POSE_CONNECTIONS,
+                {
+                    color:"#00ff00",
+                    lineWidth:4
+                }
+            );
+
+            drawLandmarks(
+                ctx,
+                results.poseLandmarks,
+                {
+                    color:"#ff0000",
+                    lineWidth:2
+                }
+            );
+
+            const leftWrist =
+                results.poseLandmarks[15];
+
+            const rightWrist =
+                results.poseLandmarks[16];
+
+            const lx =
+                leftWrist.x*canvas.width;
+
+            const ly =
+                leftWrist.y*canvas.height;
+
+            const rx =
+                rightWrist.x*canvas.width;
+
+            const ry =
+                rightWrist.y*canvas.height;
+
+            const leftDrumX =
+                canvas.width*0.3;
+
+            const rightDrumX =
+                canvas.width*0.7;
+
+            const drumY =
+                canvas.height/2;
+
+            if(leftPrevY!==null){
+
+                const speed =
+                    ly-leftPrevY;
+
+                const dist =
+                    Math.hypot(
+                        lx-leftDrumX,
+                        ly-drumY
+                    );
+
+                if(
+                    speed>15 &&
+                    dist<130
+                ){
+                    playGung();
+                }
+            }
+
+            if(rightPrevY!==null){
+
+                const speed =
+                    ry-rightPrevY;
+
+                const dist =
+                    Math.hypot(
+                        rx-rightDrumX,
+                        ry-drumY
+                    );
+
+                if(
+                    speed>15 &&
+                    dist<130
+                ){
+                    playChae();
+                }
+            }
+
+            leftPrevY = ly;
+            rightPrevY = ry;
+        }
+    });
+
+    const camera = new Camera(video,{
+
+        onFrame:async()=>{
+
+            await pose.send({
+                image:video
+            });
+
+        },
+
+        width:1280,
+        height:720
+
+    });
+
+    camera.start();
+}
+
+document
+.getElementById("startBtn")
+.addEventListener("click",()=>{
+
+    document
+    .getElementById("startBtn")
+    .style.display="none";
+
+    startApp();
+
+});
+
+</script>
+
+</body>
+</html>
